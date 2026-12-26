@@ -1,3 +1,16 @@
+# Working on Apple Podcasts Connect Reporter
+
+- Use JDK 17 and run `./tests/run.sh` from the repository root. Keep tests
+  offline. Exercise network commands with the stand-in JAR in a temporary
+  directory. Only `./reporter getVersion` needs the bundled JAR for a CLI check.
+- Keep credentials and account IDs out of the template, examples and logs.
+  Never read a developer's `Reporter.properties` or reports for tests.
+- Preserve the JDK's TLS defaults. Keep the Apple service URLs in the
+  template and launcher in sync.
+- Treat `Reporter.jar` as a vendored binary. For an intentional replacement,
+  document its origin, check its version and update the checksum in the tests.
+- Keep the public timeline in the README and colophon. History dates are UTC.
+
 ## Colophon
 
 This project keeps COLOPHON.md at the root: a short, honest record of which

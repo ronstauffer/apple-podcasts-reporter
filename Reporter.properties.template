@@ -1,4 +1,6 @@
+# Run ./reporter --init, then fill in Reporter.properties only.
 AccessToken=
+# Leave blank for a single account or while running Sales.getAccounts.
 Account=
 
 Mode=Normal

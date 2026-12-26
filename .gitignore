@@ -1,1 +1,19 @@
-Reporter.properties
+# Local credentials and editor backups
+*.properties
+Reporter.properties.*
+!Reporter.properties.template
+.Reporter.properties.*
+*Reporter.properties~
+
+# Downloads from the launcher and direct JAR use
+/reports/
+/reporter_output.dat
+/*.gz
+/*.zip
+/*.tsv
+/*.csv
+/*.txt
+!/version.txt
+
+.DS_Store
+*.class

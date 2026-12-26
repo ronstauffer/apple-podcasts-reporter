@@ -2,161 +2,116 @@
 
 <a href="https://colophon.md/timeline?repo=ronstauffer/apple-podcasts-reporter"><picture><source media="(prefers-color-scheme: dark)" srcset="https://colophon.md/svg/ronstauffer/apple-podcasts-reporter?theme=dark"><source media="(prefers-color-scheme: light)" srcset="https://colophon.md/svg/ronstauffer/apple-podcasts-reporter"><img alt="Timeline of how Apple Podcasts Connect Reporter was made" src="https://colophon.md/svg/ronstauffer/apple-podcasts-reporter"></picture></a>
 
-A working setup for Apple's [Reporter](https://podcastsconnect.apple.com/analytics) CLI tool (v2.2) on macOS, including fixes for two issues that prevent it from running on modern Java:
+Use Apple's Reporter 2.2 on macOS to download Apple Podcasts subscription,
+listening and financial reports. This repository includes a previously patched
+`Reporter.jar` and a launcher that checks your local setup. For general
+audience analytics, use [Apple Podcasts Connect](https://podcastsconnect.apple.com/).
+See Apple's [report eligibility and roles](https://podcasters.apple.com/support/5387-subscription-reports-fields-definitions)
+and [Podcasts Reporter guide](https://help.apple.com/itc/podcastsreporterguide/en.lproj/static.html).
 
-1. **TLS compatibility** — Java 17+ disables cipher suites that Apple's server requires. A custom security config re-enables them.
-2. **Patched JAR** — The original `Reporter.jar` has a bug where it assumes Apple's server always returns a `filename` response header when downloading data. Apple's server no longer does this consistently, causing a cryptic "Cannot save file" error. This repo includes a patched JAR with that fixed.
+## Set up on macOS
 
-> **Important:** Reporter only works for **paid Apple Podcasts subscriptions**. If your podcasts are free, this tool returns no data — use the web dashboard at [podcastsconnect.apple.com](https://podcastsconnect.apple.com) instead.
+Run these commands in the checkout. The launcher also works when invoked by
+path from another directory.
 
----
+1. **Install a JDK 17** if needed. The patched class in this JAR requires at
+   least Java 17. The launcher targets JDK 17 and uses its source-file runner.
 
-## Requirements
+   ```sh
+   brew install --cask temurin@17
+   ./reporter getVersion
+   ```
 
-- macOS (tested on Sequoia 15.x)
-- [Homebrew](https://brew.sh)
-- Java 17 (see Step 1 — newer versions won't work)
-- An Apple ID with two-factor authentication
-- An Apple Podcasts Connect account with paid podcast subscriptions
+   The second command works offline and should print `2.2`. The launcher
+   checks `JAVA_HOME` first, then macOS's `java_home` registry, then `PATH`.
+   If your default points to another version, select 17 for this shell.
 
----
+   ```sh
+   export JAVA_HOME="$(/usr/libexec/java_home -F -v 17)"
+   ```
 
-## Step 1 — Install Java 17
+2. **Create your private configuration.**
 
-Java **17 specifically** is required. Newer versions (18+) have TLS issues with Apple's reporting server that can't be easily worked around.
+   ```sh
+   ./reporter --init
+   ```
 
-```bash
-brew install --cask temurin@17
+   This copies [the template](Reporter.properties.template) to
+   `Reporter.properties` with owner-only permissions. It refuses to overwrite
+   an existing file. If you're upgrading, keep your file and run
+   `chmod 600 Reporter.properties`. Keep the five keys and both Apple URLs.
+   The launcher accepts `Mode=Normal` or `Mode=Robot.XML`.
+
+3. **Get an access token** in an interactive terminal. Skip generation if
+   you already have a token. Generating another immediately invalidates the
+   previous one for that Apple Account, including for other scripts.
+
+   ```sh
+   ./reporter Sales.generateToken
+   ```
+
+   Follow the prompts. For an account with two-factor authentication, use
+   an [app-specific password](https://support.apple.com/en-us/102654) at the
+   password prompt. Paste the returned token after `AccessToken=` in your
+   local file. Tokens expire after 180 days. `./reporter Sales.viewToken`
+   displays the token and expiration date.
+
+   **Keep credentials private.** Never put them in commands, screenshots,
+   logs, CI or the template. Token commands display secrets. Git ignores the
+   local file and downloads, but that does not protect files you share.
+
+4. **Find your account and vendor numbers.**
+
+   ```sh
+   ./reporter Sales.getAccounts
+   ./reporter Sales.getVendors
+   ```
+
+   If you have several accounts, enter the numeric ID after `Account=`
+   before running `Sales.getVendors`. Use the vendor number for downloads.
+
+## Download a daily sales summary
+
+Replace `80012345` with your vendor number and `20260301` with an available
+date in `YYYYMMDD` format. Keep the commas. If several versions exist, append
+the version returned by the first command as the last comma-separated field.
+
+```sh
+./reporter Sales.getReportVersion apSubscriptionsSales, Summary
+./reporter Sales.getReport 80012345, apSubscriptionsSales, Summary, Daily, 20260301
 ```
 
-> Do not run `brew install --cask temurin` — that installs the latest version, which won't work.
+The launcher supplies `p=Reporter.properties` and forwards the command and
+its arguments. Each `Sales.getReport` or `Finance.getReport` runs in a fresh
+directory under `reports/` so repeated filenames don't overwrite earlier
+downloads. The launcher temporarily links the configuration there because
+Reporter expects it in its working directory. Check the exit status before
+using any files. A failed download can leave a partial file.
 
-Verify the install:
+## Troubleshooting and trust
 
-```bash
-/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home/bin/java -version
-```
+- **No report file or an empty file.** Check the vendor, date, report version
+  and account permissions. The patched file writer uses `reporter_output.dat`
+  for a blank filename. A completely absent header can send the response down
+  Reporter's text path instead. If Reporter exits successfully without a
+  nonempty file, the launcher suppresses that response and exits with an error.
+- **TLS errors.** Use an updated JDK 17 and check your proxy and certificate
+  trust settings. Remove the old `-Djava.security.properties=custom.security`
+  flag from existing scripts. It replaced the entire disabled-algorithms
+  list, dropping newer protections. The launcher uses the
+  [JDK's default security policy](https://docs.oracle.com/en/java/javase/17/security/security-properties-file.html).
+- **Binary provenance.** This repository does not include the source for
+  the JAR patch. The offline checksum detects changes to the bundled file,
+  but cannot establish its origin. Reporter uses server-supplied filenames
+  and can print filenames and local paths to standard error. Use a trusted
+  checkout, keep logs private and run without elevated privileges. The
+  download directory separates runs but cannot contain arbitrary paths.
 
-You should see `openjdk version "17.x.x"`.
+## Offline checks
 
----
+Run `./tests/run.sh` with JDK 17 and Git. It checks the bundled JAR, configuration
+and launcher in a temporary checkout. Network commands use a stand-in JAR.
+No Apple account or local `Reporter.properties` is needed. GitHub Actions
+runs the same checks on pull requests and pushes to `main`.
 
-## Step 2 — Create Your Properties File
-
-Copy the included template:
-
-```bash
-cp Reporter.properties.template Reporter.properties
-```
-
-You'll fill in `AccessToken` and `Account` in the steps below. The `Reporter.properties` file is excluded from git via `.gitignore` — never commit it, as it contains your access token.
-
----
-
-## Step 3 — Get an App-Specific Password
-
-Reporter can't use your regular Apple ID password because of two-factor authentication.
-
-1. Go to [appleid.apple.com](https://appleid.apple.com) and sign in
-2. Under **Sign-In and Security**, click **App-Specific Passwords**
-3. Click **+**, name it "Reporter", and copy the generated password (format: `xxxx-xxxx-xxxx-xxxx`)
-
----
-
-## Step 4 — Generate Your Access Token
-
-From the directory containing `Reporter.jar`, run:
-
-```bash
-/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home/bin/java \
-  -Djava.security.properties=custom.security \
-  -jar Reporter.jar p=Reporter.properties Sales.generateToken
-```
-
-When prompted, enter your Apple ID email and your **app-specific password** (not your regular password). Confirm with `y` when asked.
-
-Copy the `AccessToken` value from the output and add it to `Reporter.properties`:
-
-```
-AccessToken=your-token-here
-```
-
-Tokens expire after 180 days. Regenerate with the same command when needed.
-
----
-
-## Step 5 — Add Your Account Number
-
-```bash
-/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home/bin/java \
-  -Djava.security.properties=custom.security \
-  -jar Reporter.jar p=Reporter.properties Sales.getAccounts
-```
-
-This returns your account name and ID number. Add the ID to `Reporter.properties`:
-
-```
-Account=your-account-number
-```
-
----
-
-## Running Reports
-
-All commands follow this pattern:
-
-```bash
-/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home/bin/java \
-  -Djava.security.properties=custom.security \
-  -jar Reporter.jar p=Reporter.properties [COMMAND]
-```
-
-Replace `[COMMAND]` with any of the following:
-
-| Command | Description |
-|---|---|
-| `Sales.getAccounts` | List your accounts |
-| `Sales.getVendors` | List vendor numbers (needed for reports) |
-| `Sales.getReportVersion Subscriber, Detailed` | Check the latest report version |
-| `Sales.getReport [vendor], Subscriber, Detailed, Daily, YYYY-MM-DD` | Download a report |
-| `Sales.viewToken` | View your current token and expiry date |
-| `Sales.generateToken` | Generate a new access token |
-
----
-
-## How the Fixes Work
-
-### custom.security
-
-Apple's reporting server requires TLS cipher suites (`TLS_RSA_*`) that Java 17 disables by default. The included `custom.security` file overrides just that restriction.
-
-The Java flag uses a single `=` — this is intentional and important:
-
-```
--Djava.security.properties=custom.security   ✓ overrides only the specified property
--Djava.security.properties==custom.security  ✗ replaces the entire security config, breaking SSL
-```
-
-### Patched JAR
-
-The original `Reporter.jar` (v2.2, distributed by Apple at [podcastsconnect.apple.com/analytics](https://podcastsconnect.apple.com/analytics)) calls `HttpURLConnection.getHeaderField("filename")` and passes the result directly to `new FileOutputStream(filename)` with no null check. When Apple's server omits that header, this throws a `FileNotFoundException` that Reporter surfaces as "Cannot save file."
-
-The patched JAR adds a null/empty check and falls back to a safe default filename. No other behavior is changed.
-
----
-
-## About Reporter.properties
-
-Your `Reporter.properties` file should look like this:
-
-```
-AccessToken=your-token-here
-Account=your-account-number
-
-Mode=Normal
-
-SalesUrl=https://reportingitc-reporter.apple.com/reportservice/sales/v1
-FinanceUrl=https://reportingitc-reporter.apple.com/reportservice/finance/v1
-```
-
-This file is in `.gitignore`. Do not commit it or share it — your access token is a secret.
+See [COLOPHON.md](COLOPHON.md) for project history.

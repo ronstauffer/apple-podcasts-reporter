@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+umask 077
+unset CDPATH
+
+usage() {
+    echo "Usage: reporter --init | getVersion | Sales.command [args...] | Finance.command [args...]"
+}
+case ${1-} in
+    -h|--help) usage; exit 0 ;;
+    '') usage >&2; exit 2 ;;
+esac
+
+# Prefer an explicit JDK, then the macOS registry, then the current PATH.
+if [ -n "${JAVA_HOME:-}" ]; then
+    java="$JAVA_HOME/bin/java"
+elif [ -x /usr/libexec/java_home ] && home=$(/usr/libexec/java_home -F -v 17 2>/dev/null); then
+    java="$home/bin/java"
+else
+    java=java
+fi
+
+if ! java=$(command -v "$java") || ! "$java" -version 2>&1 | grep -Eq 'version "17[."]'; then
+    echo "Reporter needs JDK 17. Install it or set JAVA_HOME to its home directory." >&2
+    exit 1
+fi
+
+# Resolve relative JAVA_HOME or PATH entries before changing directories.
+case $java in
+    /*) ;;
+    *) java="$PWD/$java" ;;
+esac
+cd -P "$(dirname "$0")"
+exec "$java" ReporterLauncher.java "$@"
